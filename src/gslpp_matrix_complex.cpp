@@ -505,7 +505,20 @@ namespace gslpp {
                 for (size_t j = i + 1; j < size; ++j)
                     if (jacobiRotate(columns[i], columns[j], tolerance)) converged = false;
         }
-        if (!converged) throw std::runtime_error("Complex SVD did not converge");
+        if (!converged) {
+            // The rotation threshold is set by long double precision, but the input is double:
+            // rounding can leave an overlap just above it that further rotations do not reduce
+            // (e.g. the light columns of a quark mass matrix built from masses and CKM angles).
+            // Accept columns that are orthogonal to the precision of the input.
+            const long double doubleTolerance = 8. * size * std::numeric_limits<double>::epsilon();
+            long double largest = 0.;
+            for (size_t i = 0; i < size; ++i)
+                for (size_t j = i + 1; j < size; ++j)
+                    if (columns[i].norm != 0. && columns[j].norm != 0.)
+                        largest = std::max(largest, static_cast<long double>(std::abs(columnInnerProduct(
+                                columns[i].left, columns[j].left, columns[i].norm, columns[j].norm))));
+            if (!(largest <= doubleTolerance)) throw std::runtime_error("Complex SVD did not converge");
+        }
 
         for (auto& column : columns)
             if (column.norm != 0.)

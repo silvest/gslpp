@@ -417,6 +417,23 @@ void testComplexSvd()
         throw std::runtime_error("Complex SVD lost a small component from nearly parallel columns");
 
     checkComplexSvd(matrix<complex>(3, 3, 0.));
+
+    // Down-quark mass matrix diag(m_d, m_s, m_b) V_CKM^dagger in GeV, as RGESolver builds it from the
+    // masses and CKM angles without running. The overlap of its two light columns stalls just above
+    // the long double rotation threshold; the SVD must still converge to the input masses.
+    const double downEntries[3][3][2] = {
+        {{0.0026307507509716319, 0.}, {-0.00060713701708501981, 3.6937562121054051e-07}, {2.1378513052013055e-05, 8.8290140239503932e-06}},
+        {{0.012374915750094478, 0.}, {0.053542104324968726, 1.7375238573745594e-06}, {-0.0022589370886510504, 4.153122627160162e-05}},
+        {{0.0043686499931192306, 0.0096067241449736291}, {0.11954718610846804, 0.}, {2.8574809003809607, 0.}}};
+    matrix<complex> down(3, 3, 0.);
+    for (size_t i = 0; i < 3; ++i)
+        for (size_t j = 0; j < 3; ++j)
+            down.assign(i, j, complex(downEntries[i][j][0], downEntries[i][j][1]));
+    const auto downValues = checkComplexSvd(down);
+    const double downMasses[3] = {0.0027, 0.055, 2.86};
+    for (size_t i = 0; i < 3; ++i)
+        if (std::abs(downValues(i) / downMasses[i] - 1.) > 1.e-13)
+            throw std::runtime_error("Complex SVD of a quark mass matrix does not return its masses");
 }
 
 int main(int argc, char** argv) {

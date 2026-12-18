@@ -399,6 +399,20 @@ void testComplexSvd()
             || std::abs(rankOneValues(2) - std::sqrt(700.)) > 1.e-13)
         throw std::runtime_error("Complex SVD mishandled a rank-one matrix");
 
+    // A roundoff residual in a matrix with identical rows can stay parallel
+    // to the other column until the iteration limit or rotation underflow.
+    for (double k : {4., 5.}) {
+        matrix<complex> identicalRows(2, 2, 0.);
+        for (size_t row = 0; row < 2; ++row) {
+            identicalRows.assign(row, 0, 1.);
+            identicalRows.assign(row, 1, k);
+        }
+        const auto values = checkComplexSvd(identicalRows);
+        const double expected = std::sqrt(2. * (1. + k*k));
+        if (values(0) != 0. || std::abs(values(1) / expected - 1.) > 1.e-13)
+            throw std::runtime_error("Complex SVD mishandled identical rows");
+    }
+
     const double tinyValue = 1.e-200;
     matrix<complex> unequal(2, 2, 0.);
     unequal.assign(0, 0, 1.);
@@ -434,6 +448,43 @@ void testComplexSvd()
     for (size_t i = 0; i < 3; ++i)
         if (std::abs(downValues(i) / downMasses[i] - 1.) > 1.e-13)
             throw std::runtime_error("Complex SVD of a quark mass matrix does not return its masses");
+
+    // Matrices on which zeroing single entries after every rotation made the sweeps stall and throw.
+    // Down-quark mass matrix at 10 TeV from a HEPfit SMEFT fit (threw where long double is double, e.g. arm64).
+    const double lambdaEntries[3][3][2] = {
+        {{0x1.f24a7efdfaec6p-9, 0x0p+0}, {-0x1.cd0c867118839p-11, 0x1.3514f94c31509p-21}, {0x1.14d39a63d2ccfp-15, 0x1.beed68ad3433p-17}},
+        {{0x1.1db26e2ca8a14p-6, 0x0p+0}, {0x1.344661c0030cfp-4, 0x1.626d31cfe47c4p-19}, {-0x1.ad66474eca32ep-9, 0x1.003f5a3aa6da8p-14}},
+        {{0x1.583b3289f0335p-8, 0x1.ca7f72bba50f9p-7}, {0x1.60dd9d6e1aec7p-3, 0x0p+0}, {0x1.fe40b2853dbb5p+1, 0x0p+0}}};
+    // Two-sided graded matrix D1 U D2 over 8 decades (threw where long double is double).
+    const double gradedEntries[3][3][2] = {
+        {{-2.0769398157103373e-14, 2.5786833482736136e-13}, {1.8937870575225841e-12, 4.8715172128352382e-12}, {-1.0821369646742007e-15, 4.1509277934098284e-16}},
+        {{1.8084279603523122e-06, 7.249152751812071e-06}, {-0.00029238545951395476, -0.00026895586670548313}, {1.647195883743943e-09, 1.127812670253589e-08}},
+        {{-3.4478785238340856e-13, -2.8015402178172955e-13}, {-6.2180513979503209e-12, 2.1510849551729551e-12}, {-5.4337070339561998e-16, 5.0800722748562902e-15}}};
+    const double lambdaValues[3] = {0.0039022027277270852, 0.077325537620401896, 3.9900991789271805};
+    const double gradedValues[3] = {3.7786567933857511e-15, 6.6283606538940305e-13, 0.00039734410267135015};
+    const double (*stalledEntries[2])[3][2] = {lambdaEntries, gradedEntries};
+    const double* stalledValues[2] = {lambdaValues, gradedValues};
+    for (size_t k = 0; k < 2; ++k) {
+        matrix<complex> stalled(3, 3, 0.);
+        for (size_t i = 0; i < 3; ++i)
+            for (size_t j = 0; j < 3; ++j)
+                stalled.assign(i, j, complex(stalledEntries[k][i][j][0], stalledEntries[k][i][j][1]));
+        const auto stalledResult = checkComplexSvd(stalled);
+        for (size_t i = 0; i < 3; ++i)
+            if (std::abs(stalledResult(i) / stalledValues[k][i] - 1.) > 1.e-13)
+                throw std::runtime_error("Complex SVD of a stalling matrix does not return its singular values");
+    }
+
+    // Rank-one 2x2 matrix of tiny entries (threw on x86-64).
+    matrix<complex> tinyRankOne(2, 2, 0.);
+    tinyRankOne.assign(0, 0, complex(-1.10260705444084e-20, 1.6885425146025951e-21));
+    tinyRankOne.assign(0, 1, complex(-3.2688112924179697e-21, -2.9693493039365102e-21));
+    tinyRankOne.assign(1, 0, complex(-1.0707860112602378e-22, -1.1081882272248161e-22));
+    tinyRankOne.assign(1, 1, complex(7.3734142804405465e-24, -6.0560946229035116e-23));
+    const auto tinyRankOneValues = checkComplexSvd(tinyRankOne);
+    if (std::abs(tinyRankOneValues(1) / 1.199812646465495e-20 - 1.) > 1.e-13
+            || tinyRankOneValues(0) > 1.e-13 * tinyRankOneValues(1))
+        throw std::runtime_error("Complex SVD mishandled a tiny rank-one matrix");
 }
 
 int main(int argc, char** argv) {

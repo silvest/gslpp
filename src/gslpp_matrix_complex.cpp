@@ -431,8 +431,6 @@ namespace gslpp {
                         + relativeRoundoff * (sineMagnitude * magnitudeX + cosine * magnitudeY);
 
                 rotateEntries(x.left[row], y.left[row], cosine, sine, conjugateSine);
-                if (std::abs(x.left[row]) <= x.roundoff[row]) x.left[row] = WideComplex();
-                if (std::abs(y.left[row]) <= y.roundoff[row]) y.left[row] = WideComplex();
                 rotateEntries(x.right[row], y.right[row], cosine, sine, conjugateSine);
             }
             x.norm = columnNorm(x.left);
@@ -504,6 +502,19 @@ namespace gslpp {
             for (size_t i = 0; i < size; ++i)
                 for (size_t j = i + 1; j < size; ++j)
                     if (jacobiRotate(columns[i], columns[j], tolerance)) converged = false;
+
+            // A cancellation residual can remain parallel to a nonzero column.
+            // Remove it before the next sweep normalizes the overlap again.
+            // Keep the entire column if any entry exceeds its own error bound.
+            for (auto& column : columns) {
+                bool noise = column.norm != 0.;
+                for (size_t row = 0; row < size && noise; ++row)
+                    noise = std::abs(column.left[row]) <= column.roundoff[row];
+                if (noise) {
+                    std::fill(column.left.begin(), column.left.end(), WideComplex());
+                    column.norm = 0.;
+                }
+            }
         }
         if (!converged) {
             // The rotation threshold is set by long double precision, but the input is double:

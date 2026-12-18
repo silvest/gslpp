@@ -502,6 +502,19 @@ namespace gslpp {
             for (size_t i = 0; i < size; ++i)
                 for (size_t j = i + 1; j < size; ++j)
                     if (jacobiRotate(columns[i], columns[j], tolerance)) converged = false;
+
+            // A cancellation residual can remain parallel to a nonzero column.
+            // Remove it before the next sweep normalizes the overlap again.
+            // Keep the entire column if any entry exceeds its own error bound.
+            for (auto& column : columns) {
+                bool noise = column.norm != 0.;
+                for (size_t row = 0; row < size && noise; ++row)
+                    noise = std::abs(column.left[row]) <= column.roundoff[row];
+                if (noise) {
+                    std::fill(column.left.begin(), column.left.end(), WideComplex());
+                    column.norm = 0.;
+                }
+            }
         }
         if (!converged) {
             // The rotation threshold is set by long double precision, but the input is double:
@@ -516,20 +529,6 @@ namespace gslpp {
                         largest = std::max(largest, static_cast<long double>(std::abs(columnInnerProduct(
                                 columns[i].left, columns[j].left, columns[i].norm, columns[j].norm))));
             if (!(largest <= doubleTolerance)) throw std::runtime_error("Complex SVD did not converge");
-        }
-
-        // A column whose every entry is within its tracked rounding error is numerically zero:
-        // exact zero singular value, left vector completed below. (Zeroing single entries after
-        // every rotation made the sweeps stall: on arm64, where long double is double, such
-        // stalls threw, and some graded or rank-deficient matrices failed on x86-64 too.)
-        for (auto& column : columns) {
-            bool noise = column.norm != 0.;
-            for (size_t row = 0; row < size && noise; ++row)
-                noise = std::abs(column.left[row]) <= column.roundoff[row];
-            if (noise) {
-                std::fill(column.left.begin(), column.left.end(), WideComplex());
-                column.norm = 0.;
-            }
         }
 
         for (auto& column : columns)

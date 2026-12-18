@@ -399,6 +399,20 @@ void testComplexSvd()
             || std::abs(rankOneValues(2) - std::sqrt(700.)) > 1.e-13)
         throw std::runtime_error("Complex SVD mishandled a rank-one matrix");
 
+    // A roundoff residual in a matrix with identical rows can stay parallel
+    // to the other column until the iteration limit or rotation underflow.
+    for (double k : {4., 5.}) {
+        matrix<complex> identicalRows(2, 2, 0.);
+        for (size_t row = 0; row < 2; ++row) {
+            identicalRows.assign(row, 0, 1.);
+            identicalRows.assign(row, 1, k);
+        }
+        const auto values = checkComplexSvd(identicalRows);
+        const double expected = std::sqrt(2. * (1. + k*k));
+        if (values(0) != 0. || std::abs(values(1) / expected - 1.) > 1.e-13)
+            throw std::runtime_error("Complex SVD mishandled identical rows");
+    }
+
     const double tinyValue = 1.e-200;
     matrix<complex> unequal(2, 2, 0.);
     unequal.assign(0, 0, 1.);

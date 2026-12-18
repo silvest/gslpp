@@ -431,8 +431,6 @@ namespace gslpp {
                         + relativeRoundoff * (sineMagnitude * magnitudeX + cosine * magnitudeY);
 
                 rotateEntries(x.left[row], y.left[row], cosine, sine, conjugateSine);
-                if (std::abs(x.left[row]) <= x.roundoff[row]) x.left[row] = WideComplex();
-                if (std::abs(y.left[row]) <= y.roundoff[row]) y.left[row] = WideComplex();
                 rotateEntries(x.right[row], y.right[row], cosine, sine, conjugateSine);
             }
             x.norm = columnNorm(x.left);
@@ -518,6 +516,20 @@ namespace gslpp {
                         largest = std::max(largest, static_cast<long double>(std::abs(columnInnerProduct(
                                 columns[i].left, columns[j].left, columns[i].norm, columns[j].norm))));
             if (!(largest <= doubleTolerance)) throw std::runtime_error("Complex SVD did not converge");
+        }
+
+        // A column whose every entry is within its tracked rounding error is numerically zero:
+        // exact zero singular value, left vector completed below. (Zeroing single entries after
+        // every rotation made the sweeps stall: on arm64, where long double is double, such
+        // stalls threw, and some graded or rank-deficient matrices failed on x86-64 too.)
+        for (auto& column : columns) {
+            bool noise = column.norm != 0.;
+            for (size_t row = 0; row < size && noise; ++row)
+                noise = std::abs(column.left[row]) <= column.roundoff[row];
+            if (noise) {
+                std::fill(column.left.begin(), column.left.end(), WideComplex());
+                column.norm = 0.;
+            }
         }
 
         for (auto& column : columns)
